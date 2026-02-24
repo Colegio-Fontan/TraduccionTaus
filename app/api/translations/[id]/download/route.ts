@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionFromCookie } from "@/lib/auth";
-import { createDocxFromText, sanitizeDocxFileName } from "@/lib/docx";
+import { sanitizeDocxFileName } from "@/lib/docx";
 import { prisma } from "@/lib/prisma";
 
 type Params = {
@@ -19,23 +19,21 @@ export async function GET(_request: Request, { params }: Params) {
       id,
       userId: session.userId,
       status: "COMPLETED",
-      translatedText: { not: null },
     },
     select: {
       sourceFileName: true,
-      translatedText: true,
+      translatedDocx: true,
     },
   });
 
-  if (!translation?.translatedText) {
+  if (!translation?.translatedDocx) {
     return NextResponse.json({ error: "Translation not found" }, { status: 404 });
   }
 
-  const buffer = await createDocxFromText(translation.translatedText);
   const baseName = translation.sourceFileName.replace(/\.docx$/i, "");
   const filename = `translated-${sanitizeDocxFileName(baseName)}.docx`;
 
-  return new NextResponse(new Uint8Array(buffer), {
+  return new NextResponse(new Uint8Array(translation.translatedDocx), {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       "Content-Disposition": `attachment; filename="${filename}"`,

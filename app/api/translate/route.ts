@@ -1,9 +1,8 @@
-import mammoth from "mammoth";
 import { NextResponse } from "next/server";
 import { getSessionFromCookie } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { countWords } from "@/lib/text";
-import { translateToEnglish } from "@/lib/translator";
+import { translateDocxPreservingFormat } from "@/lib/ooxml-translate";
 
 const MAX_FILE_BYTES = 12 * 1024 * 1024;
 
@@ -29,19 +28,12 @@ export async function POST(request: Request) {
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const { value: extractedText } = await mammoth.extractRawText({ buffer });
-  const sourceText = extractedText.trim();
-
-  if (sourceText.length < 20) {
-    return NextResponse.json({ error: "The document has insufficient text content." }, { status: 400 });
-  }
-
-  const sourceWordCount = countWords(sourceText);
   const pendingTranslation = await prisma.translation.create({
     data: {
       sourceFileName: file.name,
-      sourceText,
-      sourceWordCount,
+      sourceText: "",
+      sourceWordCount: 0,
+      sourceDocx: new Uint8Array(buffer),
       status: "PENDING",
       userId: session.userId,
     },
@@ -49,14 +41,22 @@ export async function POST(request: Request) {
   });
 
   try {
-    const translatedText = await translateToEnglish(sourceText);
+    const { sourceText, translatedText, translatedBuffer } = await translateDocxPreservingFormat(buffer);
+    if (!sourceText || sourceText.length < 20) {
+      throw new Error("The document has insufficient text content.");
+    }
+
+    const sourceWordCount = countWords(sourceText);
     const translatedWordCount = countWords(translatedText);
 
     await prisma.translation.update({
       where: { id: pendingTranslation.id },
       data: {
+        sourceText,
+        sourceWordCount,
         translatedText,
         translatedWordCount,
+        translatedDocx: new Uint8Array(translatedBuffer),
         status: "COMPLETED",
       },
     });
@@ -71,12 +71,17 @@ export async function POST(request: Request) {
       where: { id: pendingTranslation.id },
       data: {
         status: "FAILED",
+        sourceText: "",
+        sourceWordCount: 0,
         errorMessage: error instanceof Error ? error.message : "Unexpected translation error",
       },
     });
 
     return NextResponse.json(
-      { error: "Translation failed. Check API keys and model configuration." },
+      {
+        error: "Translation failed.",
+        detail: error instanceof Error ? error.message : "Unexpected translation error",
+      },
       { status: 500 },
     );
   }

@@ -34,6 +34,8 @@ model Translation {
   translatedWordCount Int?
   sourceText         String
   translatedText     String?
+  sourceDocx         Bytes?
+  translatedDocx     Bytes?
   status             TranslationStatus @default(PENDING)
   errorMessage       String?
   createdAt          DateTime          @default(now())
